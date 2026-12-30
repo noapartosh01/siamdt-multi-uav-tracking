@@ -1,0 +1,77 @@
+apex is not installed
+load checkpoint from local path: C:/Users/noapartosh01/siamdt_data/siamdt_swin_tiny_sgd.pth
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[001/120]    02_6319_1500-2999    IR Fixed Measure: 0.4491
+[Overall]    IR Mixed Measure: 0.4491
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[008/120] 20190925_111757_1_10    IR Fixed Measure: 0.2886
+[Overall]    IR Mixed Measure: 0.2886
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[017/120]  20190925_111757_1_9    IR Fixed Measure: 0.4718
+[Overall]    IR Mixed Measure: 0.4718
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[025/120]  20190925_124000_1_7    IR Fixed Measure: 0.2247
+[Overall]    IR Mixed Measure: 0.2247
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[033/120]  20190925_124612_1_6    IR Fixed Measure: 0.7892
+[Overall]    IR Mixed Measure: 0.7892
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[041/120]  20190925_134301_1_6    IR Fixed Measure: 0.5742
+[Overall]    IR Mixed Measure: 0.5742
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[049/120]  20190925_193610_1_5    IR Fixed Measure: 0.8034
+[Overall]    IR Mixed Measure: 0.8034
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[057/120]  20190925_200805_1_4    IR Fixed Measure: 0.6447
+[Overall]    IR Mixed Measure: 0.6447
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[065/120]  20190926_095902_1_4    IR Fixed Measure: 0.7218
+[Overall]    IR Mixed Measure: 0.7218
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[073/120]  20190926_102042_1_4    IR Fixed Measure: 0.8089
+[Overall]    IR Mixed Measure: 0.8089
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[081/120]  20190926_111509_1_3    IR Fixed Measure: 0.7076
+[Overall]    IR Mixed Measure: 0.7076
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[089/120]  20190926_134054_1_2    IR Fixed Measure: 0.8008
+[Overall]    IR Mixed Measure: 0.8008
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[097/120] 3700000000002_132726_2    IR Fixed Measure: 0.7618
+[Overall]    IR Mixed Measure: 0.7618
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[105/120] 3700000000002_151056_1    IR Fixed Measure: 0.6400
+[Overall]    IR Mixed Measure: 0.6400
+
+finished!
+Running tracker siamdt_swin_tiny_sgd on UAVtir_test...
+[113/120]   new10_train_newfix    IR Fixed Measure: 0.7491
+[Overall]    IR Mixed Measure: 0.7491
+
+finished!

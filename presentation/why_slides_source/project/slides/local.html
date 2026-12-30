@@ -1,0 +1,27 @@
+<section id="local" class="dark" style="gap:32px">
+<p class="eyebrow">איפה שיטות קודמות נכשלות</p>
+<h2>הן מחפשות רק ליד המיקום הקודם</h2>
+<div class="split" style="gap:64px">
+<div class="diagram">
+<svg aria-label="תרשים: חלון חיפוש קטן סביב המיקום הקודם של הרחפן, והרחפן עצמו כבר מחוץ לחלון" width="760" height="540" viewBox="0 0 760 540">
+<defs><radialGradient id="glow3"><stop offset="0" stop-color="#FFD2A8"/><stop offset="0.4" stop-color="#FF8A3D"/><stop offset="1" stop-color="#FF8A3D" stop-opacity="0"/></radialGradient></defs>
+<rect x="10" y="10" width="740" height="520" rx="20" fill="#1C2433" stroke="#3A4459" stroke-width="2"/>
+<rect x="130" y="230" width="200" height="200" fill="#6FA8DC" fill-opacity="0.10" stroke="#6FA8DC" stroke-width="4" stroke-dasharray="12 8"/>
+<circle cx="230" cy="330" r="9" fill="#8A93A3"/>
+<path d="M245 318 L540 158" stroke="#B9C0CC" stroke-width="3" stroke-dasharray="10 8" fill="none"/>
+<path d="M540 158 L522 160 L530 174 Z" fill="#B9C0CC"/>
+<circle cx="560" cy="145" r="30" fill="url(#glow3)"/>
+<circle cx="560" cy="145" r="7" fill="#FFE3C7"/>
+</svg>
+<p class="lbl" style="left:130px;top:444px;width:300px;color:#6FA8DC">חלון החיפוש</p>
+<p class="lbl" style="left:150px;top:350px;width:180px;color:#B9C0CC">מיקום קודם</p>
+<p class="lbl" style="left:470px;top:190px;width:240px;color:#FF8A3D">הרחפן עכשיו</p>
+</div>
+<div class="facts">
+<div class="fact rise" style="--i:0"><p class="fact-title">חיפוש מקומי</p><p class="fact-text">DropTrack, ‏MixFormerV2 ו-AiATrack מחפשים בחלון קטן. רחפן שקפץ החוצה לא יימצא.</p></div>
+<div class="fact rise" style="--i:1"><p class="fact-title">בסרטון new10</p><p class="fact-text">שלושתם מאבדים את הרחפן בפריים 19 ולא חוזרים: SA של 0.01. ‏SiamDT: ‏0.76.</p></div>
+<div class="fact rise" style="--i:2"><p class="fact-title">בלבול עם הרקע</p><p class="fact-text">SiamFC נתקע על פרט חם ברקע ולא חוזר לרחפן.</p></div>
+</div>
+</div>
+<aside>זו הנקודה המרכזית. רוב העוקבים המודרניים מניחים שהמטרה זזה מעט בין פריימים, ולכן מחפשים רק סביב המיקום האחרון. רחפן קטן ומהיר, או רחפן שיצא מהפריים, נשאר מחוץ לחלון, והעוקב ממשיך לעקוב אחרי משהו אחר. זה בדיוק מה שרואים בסרטון הפתיחה: בפריים 19 שלושת העוקבים מאבדים את הרחפן ולא מוצאים אותו שוב.</aside>
+</section>

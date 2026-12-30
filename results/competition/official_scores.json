@@ -1,0 +1,32 @@
+{
+ "competition": "Beyond Strong Baseline LTS-P (Codabench 17900)",
+ "user": "noalevi",
+ "baseline": {
+  "id": 1210730,
+  "time": "30/12/2026 18:45",
+  "rank": "17/19",
+  "HOTA": 0.34948,
+  "MOTA": -0.11956,
+  "IDF1": 0.37087,
+  "DetA": 0.34347,
+  "AssA": 0.36254,
+  "LocA": 0.78227,
+  "DetPr": 0.37503,
+  "DetRe": 0.67904,
+  "AssPr": 0.50497
+ },
+ "threshold_0.6": {
+  "id": 1210735,
+  "time": "30/12/2026 18:50",
+  "rank": "17/19",
+  "HOTA": 0.45655,
+  "MOTA": 0.63799,
+  "IDF1": 0.52243,
+  "DetA": 0.55641,
+  "AssA": 0.38174,
+  "LocA": 0.79454,
+  "DetPr": 0.70668,
+  "DetRe": 0.62645,
+  "AssPr": 0.60458
+ }
+}

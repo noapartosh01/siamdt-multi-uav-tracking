@@ -1,0 +1,587 @@
+# -*- coding: utf-8 -*-
+"""Builds the final deck FROM the 13.12 deck (same theme, colours, fonts). The original file is never changed.
+  python -I -X utf8 build_final_deck.py <pylib dir> <media dir> <out.pptx> <script.docx>
+"""
+import copy
+import io
+import json
+import re
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from lxml import etree
+from PIL import Image
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+from pptx.enum.dml import MSO_LINE_DASH_STYLE, MSO_THEME_COLOR as C
+from pptx.enum.shapes import MSO_SHAPE as SH
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Pt
+
+MEDIA, OUT, DOCX = sys.argv[2:5]
+prs = Presentation('F:\\seminar\\מצגת 13.12.pptx')
+OLD = list(prs.slides)
+LAY = next(l for l in prs.slide_layouts if l.name == 'CONTENT')
+ACC, INK, MUT, PEACH, BG, SAND = C.ACCENT_1, C.TEXT_1, C.TEXT_2, C.ACCENT_3, C.BACKGROUND_1, C.BACKGROUND_2
+DARK = RGBColor(0x1C, 0x19, 0x17)
+GRAY = RGBColor(0xB0, 0xA7, 0x9C)
+WHITE = RGBColor(255, 255, 255)
+
+
+def col(fmt, c):
+    if isinstance(c, RGBColor):
+        fmt.rgb = c
+    else:
+        fmt.theme_color = c
+
+
+LTR = re.compile(r"[A-Za-z][A-Za-z0-9ₜ_\-.]*(?: [A-Za-z][A-Za-z0-9\-.]*)*|[+−]\d[\d.]*")
+
+
+def runs(p, t, rtl):
+    """add t to paragraph p; returns the runs"""
+    out, i = [], 0
+    for m in (LTR.finditer(t) if rtl else ()):
+        out += [(t[i:m.start()], 'he-IL'), ('\u200e' + m.group() + '\u200e', 'en-US')]
+        i = m.end()
+    R = []
+    for a, l in out + [(t[i:], 'he-IL' if rtl else 'en-US')]:
+        if a:
+            r = p.add_run()
+            r.text = a
+            r._r.get_or_add_rPr().set('lang', l)
+            R.append(r)
+    return R
+
+
+def text(s, x, y, w, h, lines, size=16, color=INK, bold=False, align='r', anchor='m', rtl=True):
+    """lines: str or list; an item may be (text, size, color, bold)"""
+    b = s.shapes.add_textbox(Pt(x), Pt(y), Pt(w), Pt(h))
+    f = b.text_frame
+    f.word_wrap = True
+    f.margin_left = f.margin_right = f.margin_top = f.margin_bottom = 0
+    f.vertical_anchor = {'m': MSO_ANCHOR.MIDDLE, 't': MSO_ANCHOR.TOP}[anchor]
+    for i, l in enumerate([lines] if isinstance(lines, (str, tuple)) else lines):
+        t, z, c, bo = l if isinstance(l, tuple) else (l, size, color, bold)
+        p = f.paragraphs[0] if i == 0 else f.add_paragraph()
+        p.alignment = {'r': PP_ALIGN.RIGHT, 'c': PP_ALIGN.CENTER, 'l': PP_ALIGN.LEFT}[align]
+        p._p.get_or_add_pPr().set('rtl', '1' if rtl else '0')
+        p.space_after = Pt(3)
+        for r in runs(p, t, rtl):
+            r.font.size, r.font.bold = Pt(z), bo
+            col(r.font.color, c)
+    return b
+
+
+def box(s, x, y, w, h, fill=PEACH, line=None, shape=SH.ROUNDED_RECTANGLE, lw=1.25, dash=False):
+    b = s.shapes.add_shape(shape, Pt(x), Pt(y), Pt(w), Pt(h))
+    if shape == SH.ROUNDED_RECTANGLE:
+        b.adjustments[0] = min(.07, 8 / min(w, h))
+    if fill is None:
+        b.fill.background()
+    else:
+        b.fill.solid()
+        col(b.fill.fore_color, fill)
+    if line is None:
+        b.line.fill.background()
+    else:
+        col(b.line.color, line)
+        b.line.width = Pt(lw)
+        if dash:
+            b.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    b._element.spPr.append(etree.SubElement(b._element.spPr, '{http://schemas.openxmlformats.org/drawingml/2006/main}effectLst'))
+    return b
+
+
+def card(s, x, y, w, h, lines, fill=PEACH, align='c', **k):
+    box(s, x, y, w, h, fill, k.pop('line', None))
+    return text(s, x + 10, y + 4, w - 20, h - 8, lines, align=align, **k)
+
+
+def arrow(s, x, y, w=22, h=18, shape=SH.LEFT_ARROW):
+    return box(s, x, y, w, h, GRAY, shape=shape)
+
+
+def pic(s, f, x, y, w, line=None):
+    p = s.shapes.add_picture(f, Pt(x), Pt(y), width=Pt(w))
+    if line is not None:
+        col(p.line.color, line)
+        p.line.width = Pt(1.5)
+    return p
+
+
+def new(kicker, title):
+    s = prs.slides.add_slide(LAY)
+    for ph in list(s.placeholders):
+        i = ph.placeholder_format.idx
+        if i not in (100, 101):
+            ph._element.getparent().remove(ph._element)
+            continue
+        y, h, t, z, c = (21.6, 21.6, kicker, 12, ACC) if i == 100 else (43.2, 46.8, title, 26, INK)
+        ph.left, ph.top, ph.width, ph.height = Pt(36), Pt(y), Pt(648), Pt(h)
+        p = ph.text_frame.paragraphs[0]
+        p.alignment = PP_ALIGN.RIGHT
+        p._p.get_or_add_pPr().set('rtl', '1')
+        for r in runs(p, t, True):
+            r.font.size, r.font.bold = Pt(z), True
+            col(r.font.color, c)
+    return s
+
+
+def by_id(s, i):
+    return next(h for h in s.shapes if h.shape_id == i)
+
+
+def kill(s, *ids):
+    for i in ids:
+        e = by_id(s, i)._element
+        e.getparent().remove(e)
+
+
+def retext(s, i, *paras):
+    """replace text, keep the first run's formatting of each paragraph"""
+    for p, t in zip(by_id(s, i).text_frame.paragraphs, paras):
+        p.runs[0].text = t
+        for r in p.runs[1:]:
+            r._r.getparent().remove(r._r)
+
+
+DECK = []
+
+
+def add(s, sec, say, src, fig, gloss=None, ask=None, hidden=False):
+    if gloss:
+        text(s, 60, 373, 600, 18, gloss, size=10.5, color=MUT, align='c')
+    if not hidden:
+        sec = max(round(len(say.split()) / 2 + 2), {40: 36, 26: 24}.get(sec, 0))
+    DECK.append(dict(s=s, sec=sec, say=say, src=src, fig=fig, ask=ask, hidden=hidden))
+
+
+# ============================ WHY =================================================
+s = OLD[0]
+add(s, 15, 'שלום, אני נועה. היום אני אספר לכם איך מוצאים נקודה קטנטנה בתוך וידאו, ולא מאבדים אותה. המאמר נקרא Anti-UAV410, והשיטה שבו נקראת SiamDT.',
+    'Huang et al., IEEE TPAMI 2024', 'רחפן אמיתי מהדאטהסט, בהגדלה')
+s = OLD[1]
+add(s, 40, 'לפני שאני מסבירה משהו, בואו נסתכל. ארבעה עוקבים מקבלים את אותו סרטון. מסגרת ירוקה: העוקב על הרחפן. מסגרת אדומה: הוא איבד אותו. שימו לב מה קורה אחרי פחות משנייה: כולם מאבדים אותו. ועכשיו תראו מי היחיד מבין הארבעה שמוצא אותו שוב.',
+    'סרטון new10_train_newfix; קובצי התוצאות הרשמיים של הכותבים', 'סרטון מעקב לאורך זמן, 4 עוקבים',
+    ask='האם רק SiamDT חוזר? רק מבין הארבעה שבסרטון. גם GlobalTrack, שמחפש בכל הפריים, מוצא אותו שוב.')
+
+s = new('הבעיה · למה זה מעניין', 'רחפן קטן, סיכון גדול')
+pic(s, MEDIA + '/p1_2.png', 36, 104, 300, ACC)
+text(s, 36, 334, 300, 20, 'רחפן אמיתי מהדאטהסט, בהגדלה', size=12, color=MUT, align='c')
+text(s, 366, 112, 318, 90, [('11 × 9', 48, ACC, True)], align='c', rtl=False)
+text(s, 366, 196, 318, 26, 'פיקסלים. זה כל הרחפן.', size=18, bold=True, align='c')
+card(s, 366, 250, 318, 72, 'כדי להגן על הציבור, צריך לדעת איפה הוא בכל רגע', size=17, bold=True)
+add(s, 25, 'למה זה בכלל מעניין? רחפנים נמצאים היום בכל מקום, והמאמר מזכיר שהם גם יכולים לסכן את הציבור. כדי להתמודד איתם צריך לדעת איפה הם בכל רגע. הבעיה: בסרטון שראינו, הרחפן כולו הוא 11 על 9 פיקסלים. יש אייקונים בטלפון שגדולים ממנו בהרבה.',
+    'מבוא המאמר (איום על בטיחות הציבור); גודל הרחפן נמדד בסרטון new10_train_newfix', 'רחפן מהדאטהסט',
+    'UAV = כלי טיס בלתי מאויש (רחפן)')
+
+s = OLD[2]
+retext(s, 36, 'SOT: מטרה אחת שסומנה מראש')
+add(s, 25, 'אז מה המשימה? מימין, מישהו מסמן לנו את הרחפן בפריים הראשון. זהו, יותר עזרה לא נקבל. מכאן, בכל פריים, המערכת צריכה להחזיר מלבן סביב הרחפן, או להגיד: אין מטרה. שימו לב, יש כאן רחפן אחד בלבד. זה יהיה חשוב מאוד בסוף, כשנגיע לתחרות.',
+    'המאמר, הגדרת המשימה; הפלט משמאל הוא פלט אמיתי של SiamDT', 'קלט, מערכת, פלט',
+    'SOT = Single Object Tracking, מעקב אחרי מטרה אחת')
+
+CH = [
+    (4, 4, 'הרחפן באותו חום כמו הרקע', 'חצייה תרמית', 81,
+     'קושי ראשון, והכי נפוץ. המצלמה רואה חום, לא צבע. כשהרחפן והבניין באותו חום, הוא פשוט נעלם. תנסו למצוא אותו בתמונות בלי להסתכל על המלבנים.'),
+    (4, 9, 'הרקע מלא כתמים שנראים כמו רחפן', 'רקע עמוס', 21,
+     'קושי שני: רקע עמוס. כאן יש המון נקודות חמות שנראות בדיוק כמו רחפן. המלבנים הצבעוניים שמפוזרים בתמונה הם עוקבים שקפצו לנקודה הלא נכונה.'),
+    (5, 4, 'הרחפן קופץ, והתמונה נמרחת', 'תנועה מהירה', 52,
+     'קושי שלישי: תנועה מהירה. בין פריים לפריים הרחפן קופץ יותר מ-60 פיקסלים. מי שמחפש אותו איפה שהיה קודם, כבר לא ימצא אותו.'),
+    (5, 9, 'הרחפן יוצא מהתמונה וחוזר במקום אחר', 'יציאה מהפריים', 31,
+     'קושי רביעי: הרחפן יוצא מהתמונה, ואחר כך חוזר, אבל ממקום אחר לגמרי.'),
+    (6, 4, 'הרחפן גדל וקטן מול המצלמה', 'שינוי גודל', 27,
+     'קושי חמישי: הרחפן מתקרב ומתרחק, והגודל שלו משתנה. אז גם אם מצאנו אותו, צריך להתאים את המלבן כל הזמן.'),
+    (6, 9, 'משהו מסתיר את הרחפן', 'הסתרה', 12,
+     'וקושי אחרון: הסתרה. כאן עץ מסתיר את הרחפן. הסכנה היא שהמערכת תתחיל בטעות לעקוב אחרי העץ.')]
+for k, (o, pid, title, name, n, say) in enumerate(CH, 1):
+    s = new('הבעיה · למה זה קשה · %d מתוך 6' % k, title)
+    im = Image.open(MEDIA + '/p%d_%d.png' % (o, pid))
+    for j, (a, b) in enumerate(((0, 200), (211, 411), (421, 621))):
+        f = io.BytesIO()
+        im.crop((0, a, im.width, b)).save(f, 'PNG')
+        f.seek(0)
+        pic(s, f, 475 - 219.5 * j, 116, 209)
+        if j:
+            arrow(s, 475 - 219.5 * j + 208, 172, 13, 14)
+    card(s, 475, 278, 209, 58, [(name, 20, ACC, True)])
+    card(s, 36, 278, 428.5, 58, [('%d מתוך 120 סרטוני הבדיקה' % n, 18, INK, True)], fill=SAND)
+    add(s, 14 if k > 1 else 18, say, 'איור 6 במאמר; מספר הסרטונים לפי מאפייני הדאטהסט', 'שלושה פריימים מהמאמר לאורך זמן',
+        'איור 6 מהמאמר · מלבן ירוק: המיקום האמיתי · אדום: SiamDT · צבעים אחרים: עוקבים אחרים')
+
+s = new('הבעיה · מה חסר', 'רוב העוקבים מחפשים רק ליד המקום הקודם')
+box(s, 36, 104, 400, 232, DARK, shape=SH.RECTANGLE)
+box(s, 70, 206, 120, 100, None, WHITE, SH.RECTANGLE, 2, True)
+text(s, 70, 240, 120, 32, 'חלון החיפוש ריק', size=14, color=WHITE, bold=True, align='c')
+box(s, 360, 140, 16, 11, WHITE, shape=SH.OVAL)
+box(s, 351, 133, 34, 25, None, ACC, SH.RECTANGLE, 2)
+text(s, 300, 162, 130, 20, 'הרחפן כאן', size=13, color=WHITE, bold=True, align='c')
+b = s.shapes.add_connector(2 - 1, Pt(196), Pt(224), Pt(344), Pt(154))
+b.line.color.rgb, b.line.width, b.line.dash_style = GRAY, Pt(1.5), MSO_LINE_DASH_STYLE.DASH
+card(s, 460, 104, 224, 108, [('חיפוש מקומי', 20, ACC, True), ('חלון קטן סביב המיקום הקודם', 15, INK, False)])
+card(s, 460, 228, 224, 108, [('הרחפן קפץ?', 18, INK, True), ('החלון ריק, וקשה לחזור אליו', 15, INK, False)], fill=SAND)
+add(s, 25, 'אז למה עוקבים אחרים נכשלים? רובם מניחים שהמטרה לא זזה הרבה, ולכן מחפשים רק בחלון קטן ליד המקום הקודם. זה חוסך עבודה, אבל אם הרחפן קפץ, או יצא וחזר, החלון ריק. והעוקב ממשיך לחפש במקום הלא נכון. זה בדיוק מה שראינו בסרטון.',
+    'המאמר, דיון על שיטות חיפוש מקומי מול גלובלי', 'שרטוט להמחשה (לא פריים אמיתי)', 'שרטוט להמחשה')
+
+s = new('הבעיה · מה המאמר מוסיף', 'שתי תרומות: דאטהסט ושיטה')
+card(s, 370, 108, 314, 224, [('Anti-UAV410', 20, ACC, True), ('410', 60, INK, True), ('סרטונים תרמיים', 18, INK, True), ('מעל 438 אלף מלבנים מסומנים', 14, MUT, False)])
+card(s, 36, 108, 314, 224, [('SiamDT', 20, ACC, True), ('מחפש בכל הפריים', 24, INK, True), ('וזוכר גם מה לא רחפן', 18, INK, True)], fill=SAND)
+add(s, 20, 'המאמר נותן שני דברים. הראשון הוא דאטהסט: 410 סרטונים תרמיים של רחפנים, עם יותר מ-438 אלף מלבנים שסומנו ידנית. השני הוא עוקב חדש, SiamDT, שמחפש בכל התמונה וזוכר גם איך נראות ההסחות. עכשיו נראה איך הוא עובד.',
+    'תקציר המאמר', 'שני כרטיסים', 'Anti-UAV410 = מאגר הסרטונים · SiamDT = Siamese Drone Tracker, העוקב')
+
+# ============================ HOW =================================================
+s = OLD[6]
+add(s, 25, 'זה התרשים המלא מהמאמר. לא להיבהל, נפרק אותו לחמישה חלקים. משמאל נכנסות שתי תמונות: למעלה הפריים הראשון עם הסימון, למטה הפריים הנוכחי. מימין יוצא מלבן אחד: הרחפן. בכל שקף תראו למעלה תרשים קטן עם מסגרת, שמראה איפה אנחנו.',
+    'תרשים הארכיטקטורה המקורי מהמאמר', 'תרשים הארכיטקטורה המלא', 'Proposal = מלבן מועמד · R-CNN = רשת שנותנת ציון לכל מועמד · Swin = הרשת שקוראת את התמונה')
+
+
+def chip(s, t):
+    card(s, 403, 341, 281, 26, [(t, 12.5, ACC, True)], fill=BG, line=ACC)
+
+
+s = OLD[7]
+chip(s, 'Ablation: רשת ResNet במקום Swin, רק 66.9')
+add(s, 20, 'חלק ראשון: שתי התמונות עוברות באותה רשת בדיוק, Swin. בגלל זה קוראים לזה Siamese, כמו תאומות סיאמיות. כל תמונה הופכת לרשימת תכונות, ואפשר להשוות ביניהן. זה לא החידוש, כך עובדים עוקבים רבים.',
+    'המאמר, חלק השיטה; טבלה VII', 'הגדלה של חלק 1 בתרשים', 'Siamese = אותה רשת לשתי התמונות · Swin, ResNet = סוגי רשתות לקריאת תמונה · Ablation = ניסוי הסרה')
+s = OLD[8]
+by_id(s, 12).top = by_id(s, 11).top
+chip(s, 'Ablation: בלי חיפוש בכל הפריים יורדים ל-55.7')
+add(s, 35, 'חלק שני, והכי חשוב. מהפריים הראשון שומרים את הרחפן עצמו, זו התבנית, וגם כתמים שדומים לו, אלה ההסחות. בפריים הנוכחי הרשת מציעה בערך אלף מקומות שאולי יש בהם רחפן. והחידוש: היא מחפשת בכל התמונה, לא בחלון קטן. לכן גם אם הרחפן קפץ, יש סיכוי למצוא אותו.',
+    'המאמר, DS-RPN; טבלה VI; קוד: siamdt_rcnn.py', 'הגדלה של חלק 2 בתרשים', 'DS-RPN = Dual-Semantic Region Proposal Network, הרשת שמציעה מועמדים',
+    'במאמר המפות משורשרות, ובקוד הן מחוברות (siamdt_rcnn.py שורה 440).')
+s = OLD[9]
+chip(s, 'Ablation: שתי שאלות 64.2, אחת עד 63.3')
+add(s, 35, 'חלק שלישי: יש לנו אלף מועמדים, וצריך לתת להם ציון. SiamDT שואל על כל אחד שתי שאלות. אחת: זה הרחפן שלי? כלומר, הוא דומה לתבנית? והשנייה: זה רחפן בכלל? אם הרחפן הסתובב ולא דומה לתבנית, השאלה השנייה עוד יכולה להציל אותנו. תזכרו את השאלה השנייה, עליה בניתי את הניסוי שלי.',
+    'המאמר, Versatile R-CNN; טבלה VI', 'הגדלה של חלק 3 בתרשים', 'VR-CNN = Versatile R-CNN, אותו ראש רשת שעונה על שתי השאלות',
+    'למה שני הענפים מועילים? כל אחד לבד נותן 63.3 או 62.9, ויחד 64.2.')
+s = OLD[10]
+by_id(s, 11).left, by_id(s, 11).top, by_id(s, 12).top = by_id(s, 9).left, Pt(247), Pt(247)
+chip(s, 'Ablation: סינון הסחות מעלה מ-63.3 ל-64.9')
+add(s, 30, 'חלק רביעי: זוכרים את ההסחות ששמרנו? עכשיו משתמשים בהן. כל מועמד מוביל מושווה גם אליהן. אם הוא נראה כמו חלון חם שכבר הכרנו, הציון שלו יורד. עוקב רגיל זוכר רק איך נראית המטרה. זה זוכר גם מה היא לא.',
+    'המאמר, Background Distractor Suppression; טבלה VI', 'הגדלה של חלק 4 בתרשים', 'BDS = Background Distractor Suppression, סינון הסחות מהרקע',
+    'במאמר עד 50 הסחות, ובקוד נשמרות 11 (siamdt_rcnn.py שורה 382).')
+s = OLD[11]
+add(s, 30, 'חלק אחרון: מחברים הכול. לכל מועמד יש ציון מהשאלות. דומה להסחה? מורידים. שתי השאלות מצביעות על אותו מקום? מוסיפים בונוס. ומי שקיבל הכי הרבה, הוא הרחפן. שימו לב: תמיד יש מישהו עם הציון הכי גבוה, גם כשאין רחפן בתמונה. לזה עוד נחזור.',
+    'המאמר; קוד: siamdt_rcnn.py שורות 455–497, siamdt_tracking.py שורה 82', 'שלבי ההחלטה',
+    ask='הבונוס בקוד: ציון השכן כפול החפיפה, כשהחפיפה מעל 0.8. התבנית מתעדכנת ב-1% כשסכום הציונים מעל 1.9.')
+
+s = new('איך מודדים במאמר · שלב 1', 'IoU: כמה המלבנים חופפים')
+box(s, 60, 118, 190, 130, None, DARK, SH.RECTANGLE, 3)
+box(s, 150, 170, 98.5, 76.5, C.ACCENT_1, None, SH.RECTANGLE)
+box(s, 150, 170, 190, 130, None, ACC, SH.RECTANGLE, 3)
+text(s, 60, 252, 86, 20, 'האמת', size=15, bold=True, align='c')
+text(s, 254, 304, 86, 20, 'העוקב', size=15, bold=True, color=ACC, align='c')
+text(s, 152, 196, 94, 24, 'חיתוך', size=15, bold=True, color=WHITE, align='c')
+card(s, 396, 108, 288, 92, [('IoU = חיתוך / איחוד', 23, INK, True)])
+card(s, 396, 214, 138, 100, [('0', 36, INK, True), ('לא נוגעים', 15, MUT, False)], fill=SAND)
+card(s, 546, 214, 138, 100, [('1', 36, ACC, True), ('חופפים בדיוק', 15, MUT, False)], fill=SAND)
+add(s, 20, 'איך יודעים אם עוקב טוב? מתחילים במדד פשוט. המלבן השחור הוא איפה שהרחפן באמת נמצא, הכתום הוא מה שהעוקב אמר. לוקחים את השטח המשותף ומחלקים בשטח הכולל של שניהם. אפס זה פספוס, אחת זה מושלם.',
+    'הגדרה מקובלת, בשימוש במאמר', 'שני מלבנים חופפים', 'IoU = Intersection over Union, חיתוך חלקי איחוד',
+    'למה הציונים לא קרובים ל-1? ברחפן של 11 על 9 פיקסלים, טעות של 3 פיקסלים הצידה כבר מורידה ל-0.57.')
+s = OLD[12]
+kill(s, *range(26, 36))
+retext(s, 3, 'SA: המדד הראשי של המאמר')
+card(s, 36, 101, 270, 66, [('SA = ממוצע של הציון בכל פריים', 16, INK, True)])
+box(s, 36, 178, 270, 156, SAND)
+text(s, 46, 184, 250, 144, [('הציון בפריים אחד', 14, ACC, True)], align='c', anchor='t')
+text(s, 46, 206, 250, 28, [('vₜ · IoUₜ + (1 − vₜ) · pₜ', 18, INK, True)], align='c', rtl=False)
+text(s, 46, 240, 250, 90, [('vₜ: אם הרחפן נראה 1, אחרת 0', 13.5, INK, False), ('IoUₜ: החפיפה בפריים הזה', 13.5, INK, False),
+                           ('pₜ: אם העוקב אמר "אין מטרה" 1, אחרת 0', 13.5, INK, False)], anchor='t')
+kill(s, 53, 54)
+card(s, 36, 342, 648, 26, [('ממוצע על הפריימים בסרטון, ואז על כל הסרטונים. גבוה יותר = טוב יותר', 14, INK, True)])
+add(s, 35, 'המדד של המאמר הוא SA, והוא פשוט שאלה בכל פריים. הרחפן נראה? אם כן, הציון הוא ה-IoU. אם לא, מצפים מהעוקב להגיד: אין מטרה. אמר, קיבל 1. סימן מלבן בכל זאת, קיבל 0. בסוף עושים ממוצע. ותראו את הכתום למטה: SiamDT אף פעם לא אומר "אין מטרה", אז כשהרחפן נעלם הוא תמיד מקבל 0.',
+    'הגדרת SA ממאמר Anti-UAV, המשמשת במאמר; קוד: Evaluation_for_SA.py', 'עץ החלטה ונוסחה', 'SA = State Accuracy, דיוק המצב')
+
+s = OLD[13]
+ch = next(h for h in s.shapes if h.has_chart).chart
+cd = CategoryChartData()
+cd.categories = ['AiATrack', 'MixFormerV2', 'DropTrack', 'Siam R-CNN', 'GlobalTrack', 'SiamDT']
+cd.add_series('SA', (59.5, 59.6, 60.1, 63.0, 66.4, 68.2))
+ch.replace_data(cd)
+for i in range(6):
+    f = ch.plots[0].series[0].points[i].format.fill
+    f.solid()
+    col(f.fore_color, ACC if i > 2 else GRAY)
+retext(s, 3, 'SiamDT במקום הראשון')
+retext(s, 33, 'SA על 120 סרטוני הבדיקה')
+retext(s, 34, 'שלושת המובילים מחפשים בכל הפריים')
+add(s, 25, 'והתוצאה: SiamDT ראשון, עם 68.2. אבל תסתכלו על הצבעים. שלושת הראשונים, בכתום, מחפשים כולם בכל התמונה. האפורים מחפשים בחלון קטן. ולהגיד ביושר: הפער מהמקום השני הוא פחות מ-2 נקודות, והמאמר עצמו קורא לזה שיפור קל.',
+    'טבלה IV במאמר (עוקבים שאומנו מחדש על Anti-UAV410)', 'גרף עמודות', 'SA = דיוק המצב, באחוזים · מוצגים 6 עוקבים מתוך הטבלה במאמר')
+
+s = OLD[14]
+ch = next(h for h in s.shapes if h.has_chart).chart
+cd = CategoryChartData()
+cd.categories = ['בלי חיפוש גלובלי (חלק 2)', 'רק "רחפן בכלל?" (חלק 3)', 'רק "הרחפן שלי?" (חלק 3)', 'שתי השאלות (חלק 3)', '"הרחפן שלי?" + סינון (חלק 4)', 'הכול יחד']
+cd.add_series('SA', (55.7, 62.9, 63.3, 64.2, 64.9, 68.2))
+ch.replace_data(cd)
+ch.value_axis.minimum_scale, ch.value_axis.maximum_scale = 0, 80
+retext(s, 2, 'מה עושה את ההבדל · Ablation')
+retext(s, 3, 'מורידים חלק, ורואים כמה נפגעים')
+retext(s, 30, 'גם שתי השאלות וגם סינון ההסחות תורמים')
+add(s, 40, 'איך יודעים שכל חלק באמת נחוץ? מורידים אותו ומודדים שוב. זה נקרא Ablation. השורה השחורה היא חלק 2: בלי חיפוש בכל הפריים נופלים מ-68.2 ל-55.7. זה הרכיב הכי חשוב. חלק 3: שתי שאלות טובות מאחת. חלק 4: סינון ההסחות מוסיף עוד 1.6 נקודות. ושימו לב, אי אפשר פשוט לחבר את התרומות.',
+    'טבלה VI במאמר', 'גרף עמודות, כל שורה מקושרת לחלק בתרשים', 'Ablation = ניסוי הסרה · המספרים הם SA · חלק = מספר החלק בתרשים הארכיטקטורה',
+    'סינון ההסחות: 63.3 בלי ו-64.9 עם, כשמשתמשים רק בשאלה "הרחפן שלי?".')
+
+# ============================ SO WHAT =============================================
+s = OLD[15]
+retext(s, 3, 'הקוד רץ גם אצלנו: 15 סרטונים')
+for i in (4, 5):
+    for p in by_id(s, i).text_frame.paragraphs:
+        for r in p.runs:
+            r.font.size = Pt(14)
+next(h for h in s.shapes if h.has_chart).height = Pt(250)
+by_id(s, 4).top, by_id(s, 4).left = Pt(340), Pt(170)
+add(s, 20, 'עד כאן המאמר. עכשיו אני. קודם בדקתי שהקוד באמת עובד, והרצתי אותו במחשב המעבדה על 15 סרטונים. כל נקודה היא סרטון, וכולן קרובות לאלכסון, כלומר קיבלתי כמעט אותו דבר: 62.88 מול 63.29. זה לא 68.2, כי זה רק חלק מהסרטונים.',
+    'results/siamdt_ours_vs_official_15.txt; אותם 15 סרטונים בשני הצדדים', 'גרף פיזור', 'כל נקודה היא סרטון · המספרים הם SA · שחזור בלבד, לא תחרות')
+
+s = OLD[16]
+kill(s, 8, 9, 10, 11, 12)
+retext(s, 2, 'מה לא עבד · מה מצאתי')
+retext(s, 3, 'אין רחפן, ובכל זאת יש מלבן')
+by_id(s, 7).top = by_id(s, 6).top
+card(s, 403, 196, 281, 150, [('0 מתוך 289', 38, ACC, True), ('פעמים שהמערכת אמרה "אין מטרה"', 15, INK, True), ('כשהרחפן באמת לא היה בפריים', 15, INK, False)], fill=SAND)
+add(s, 25, 'ובהרצה הזאת מצאתי בעיה. בתמונה מהמאמר אין רחפן, ובכל זאת כל העוקבים מסמנים משהו. בדקתי אצלי: ב-289 פריימים הרחפן לא היה בתמונה, ואף פעם SiamDT לא אמר "אין מטרה". אפס מתוך 289. הוא תמיד בחר את הכי טוב, גם כשכולם גרועים. מזה נולד הניסוי שלי.',
+    'איור מהמאמר; ההרצה שלנו על 15 סרטונים, 16,227 פריימים', 'פריים מהמאמר שבו אין רחפן')
+
+s = new('התחרות', 'LTS-P: לעקוב אחרי הרבה רחפנים יחד')
+pic(s, MEDIA + '/many.png', 36, 102, 312)
+text(s, 36, 353, 312, 16, '41 רחפנים בפריים אחד', size=12, color=MUT, align='c')
+card(s, 372, 102, 312, 84, [('Beyond Strong Baseline', 18, ACC, True), ('Multi-UAV Tracking · Codabench', 13, INK, False)])
+card(s, 372, 196, 150, 76, [('98', 30, INK, True), ('סרטוני בדיקה', 14, MUT, False)], fill=SAND)
+card(s, 534, 196, 150, 76, [('102', 30, INK, True), ('סרטוני אימון', 14, MUT, False)], fill=SAND)
+card(s, 372, 282, 312, 66, [('חוק חשוב: מאמנים מאפס', 17, INK, True), ('רק על הדאטה של התחרות', 14, INK, False)])
+add(s, 25, 'התחרות נקראת Beyond Strong Baseline, גרסת LTS-P, באתר Codabench. גם כאן רחפנים קטנים בווידאו תרמי, אז הקשר למאמר ברור. אבל תראו את התמונה: 41 רחפנים בפריים אחד! ויש חוק: אסור להשתמש במודל מוכן. מאמנים מאפס, רק על הסרטונים שלהם.',
+    'אתר התחרות ב-Codabench; פריים מסרטון L_07', 'פריים אמיתי מהתחרות עם הסימון הנכון', 'LTS-P = שם גרסת התחרות · Codabench = אתר לתחרויות מחקר')
+
+s = new('התחרות · התאמות', 'מרחפן אחד להרבה רחפנים')
+for x, h, f, c in ((370, 'במאמר', SAND, INK), (36, 'בתחרות', PEACH, ACC)):
+    box(s, x, 102, 314, 150, f)
+    text(s, x + 10, 106, 294, 28, h, size=18, bold=True, color=c, align='c')
+text(s, 380, 138, 294, 108, ['רחפן אחד', 'מסומן מראש', 'צריך: איפה הוא?'], size=17, align='c')
+text(s, 46, 138, 294, 108, ['כ-21 רחפנים בפריים', 'חדשים נכנסים באמצע', 'צריך: איפה, ומי זה מי?'], size=17, align='c')
+for i, t in enumerate(('תבנית לכל רחפן', 'שיוך בין פריימים', 'גם רחפנים מתחת ל-10 פיקסלים', 'כל פריים רביעי, והשלמה ביניהם')):
+    card(s, 528 - 164 * i, 288, 156, 62, [(t, 14, INK, True)], fill=BG, line=ACC)
+text(s, 36, 260, 648, 22, 'מה הוספנו כדי להשתתף (לא חלק מהמאמר)', size=14, color=ACC, bold=True, align='c')
+add(s, 30, 'SiamDT נבנה לרחפן אחד, ובתחרות יש בממוצע 21 בפריים. אז היה צריך להתאים אותו. נתנו לכל רחפן תבנית משלו, הוספנו שיוך, כלומר מי זה מי בפריים הבא, ואפשרנו גם רחפנים ממש קטנים. ובגלל הזמן עיבדנו כל פריים רביעי והשלמנו את השאר בקו ישר. חשוב להגיד: ההתאמות האלה הן שלנו, לא של המאמר.',
+    'הקוד המותאם: code/SiamDT_MOT; ממוצע הרחפנים מתיוגי האימון', 'השוואה בין המשימות', 'MOT = Multi Object Tracking, מעקב אחרי הרבה מטרות',
+    'שוני נוסף מהמאמר: ההסחות נשמרות מהפריים הראשון בלבד, ובונוס ההסכמה הוא על אותו מלבן ולא על שכן.')
+
+s = new('איך מודדים בתחרות', 'שתי שאלות שונות: מצאת? זיהית מי זה?')
+box(s, 366, 104, 318, 178, DARK, shape=SH.RECTANGLE)
+for x, y, m, b in ((410, 130, 1, 1), (610, 142, 1, 1), (430, 222, 1, 1), (530, 176, 1, 0), (606, 224, 0, 1)):
+    if m:
+        box(s, x, y, 18, 12, WHITE, shape=SH.OVAL)
+    if b:
+        box(s, x - 8, y - 7, 34, 26, None, ACC, SH.RECTANGLE, 2.25)
+text(s, 494, 192, 90, 18, 'פספוס (FN)', size=12.5, color=WHITE, bold=True, align='c')
+text(s, 566, 248, 114, 18, 'מלבן מיותר (FP)', size=12.5, color=WHITE, bold=True, align='c')
+for i, (n, c) in enumerate((('1', WHITE), ('1', WHITE), ('2', ACC))):
+    x = 250 - 107 * i
+    box(s, x, 104, 104, 178, DARK, shape=SH.RECTANGLE)
+    box(s, x + 58 - 12 * i, 150 + 26 * i, 18, 12, WHITE, shape=SH.OVAL)
+    box(s, x + 50 - 12 * i, 143 + 26 * i, 34, 26, None, c, SH.RECTANGLE, 2.25)
+    text(s, x + 50 - 12 * i, 122 + 26 * i, 34, 20, n, size=15, color=c, bold=True, align='c', rtl=False)
+card(s, 366, 292, 318, 66, [('זיהוי', 20, ACC, True), ('יש מלבן על כל רחפן?', 15, INK, False)])
+card(s, 36, 292, 318, 66, [('שיוך', 20, ACC, True), ('אותו רחפן שומר על אותו מספר?', 15, INK, False)], fill=SAND)
+add(s, 25, 'כשיש הרבה רחפנים, צריך לבדוק שני דברים שונים. מימין, זיהוי: האם יש מלבן על כל רחפן? כאן פספסנו אחד, וסימנו אחד מיותר. משמאל, שיוך: אותו רחפן, שלושה פריימים, ופתאום המספר שלו קפץ מ-1 ל-2. המלבן מושלם, אבל המערכת חושבת שזה רחפן אחר.',
+    'שרטוט להמחשה, לפי הגדרות HOTA', 'שרטוט: זיהוי מול שיוך', 'שרטוט להמחשה · TP = זוהה נכון · FP = מלבן מיותר · FN = רחפן שפוספס')
+
+s = new('איך מודדים בתחרות · המדד הקובע', 'HOTA: גם לזהות וגם לשייך')
+card(s, 150, 100, 420, 52, [('HOTA = √( DetA × AssA )', 26, INK, True)], rtl=False)
+for x, f, a, b, q in ((370, PEACH, 'DetA · זיהוי', 'TP / (TP + FP + FN)', ('TP: רחפן שנמצא', 'FP: מלבן מיותר', 'FN: רחפן שפוספס')),
+                      (36, SAND, 'AssA · שיוך', 'TPA / (TPA + FPA + FNA)', ('TPA: פריימים עם המספר הנכון', 'FPA: המספר הזה על רחפן אחר', 'FNA: הרחפן הזה בלי המספר הזה'))):
+    box(s, x, 162, 314, 152, f)
+    text(s, x + 10, 166, 294, 26, a, size=18, bold=True, color=ACC, align='c')
+    text(s, x + 10, 194, 294, 28, b, size=17, bold=True, align='c', rtl=False)
+    text(s, x + 10, 226, 294, 84, list(q), size=14, align='c')
+card(s, 36, 324, 648, 40, [('מספיק שאחד מהם נמוך, והציון כולו יורד', 17, INK, True)], fill=BG, line=ACC)
+add(s, 35, 'המדד שקובע את הדירוג הוא HOTA, והוא מחבר את שתי השאלות. DetA אומר כמה טוב מצאנו: רחפנים שנמצאו, חלקי הכול, כולל מלבנים מיותרים ופספוסים. AssA אומר כמה טוב שמרנו על המספר של כל רחפן. מכפילים ומוציאים שורש. לכן אי אפשר להסתדר רק עם אחד מהם. כל המדדים כאן בין 0 ל-1, וגבוה זה טוב.',
+    'Luiten et al., HOTA, IJCV 2021; דף ה-Evaluation של התחרות', 'נוסחה ושני כרטיסים', 'HOTA = Higher Order Tracking Accuracy · DetA = Detection Accuracy · AssA = Association Accuracy',
+    'בפועל מחשבים את HOTA ב-19 ספי IoU, מ-0.05 עד 0.95, ועושים ממוצע. AssA הוא ממוצע על כל הזיהויים הנכונים.')
+
+s = new('איך מודדים בתחרות · מדדים משלימים', 'MOTA סופר טעויות, IDF1 בודק זהות')
+for x, f, a, b, q in ((370, PEACH, 'MOTA', '1 − (FN + FP + IDSW) / GT', ('FN: פספוסים   FP: מיותרים', 'IDSW: החלפות מספר', 'GT: כל הרחפנים האמיתיים')),
+                      (36, SAND, 'IDF1', '2·IDTP / (2·IDTP + IDFP + IDFN)', ('IDTP: זיהוי עם הזהות הנכונה', 'IDFP: זיהוי עם זהות שגויה', 'IDFN: רחפן בלי הזהות שלו'))):
+    box(s, x, 104, 314, 178, f)
+    text(s, x + 8, 110, 298, 30, a, size=22, bold=True, color=ACC, align='c', rtl=False)
+    text(s, x + 8, 144, 298, 30, b, size=16, bold=True, align='c', rtl=False)
+    text(s, x + 8, 184, 298, 92, list(q), size=14.5, align='c')
+card(s, 370, 294, 314, 56, [('רגיש בעיקר לזיהוי. יכול לרדת מתחת ל-0', 14.5, INK, True)], fill=BG, line=ACC)
+card(s, 36, 294, 314, 56, [('כמה מהזמן כל רחפן קיבל את הזהות שלו', 14.5, INK, True)], fill=BG, line=ACC)
+add(s, 25, 'עוד שני מדדים, בקצרה. MOTA סופר טעויות: פספוסים, מלבנים מיותרים והחלפות מספר, ומוריד אותן מ-1. אם יש יותר טעויות מרחפנים, הוא אפילו שלילי. IDF1 מתעניין בזהות: כמה מהזמן כל רחפן קיבל את המספר הנכון שלו.',
+    'הגדרות CLEAR MOT ו-Identity metrics; דף ה-Evaluation של התחרות', 'שתי נוסחאות עם הסבר לכל סימן', 'MOTA = Multi Object Tracking Accuracy · IDF1 = ציון F1 של הזהויות')
+
+s = new('הניסוי שלי · מה שיניתי', 'שינוי אחד: סף ביטחון')
+card(s, 510, 150, 174, 92, [('מלבן מועמד', 18, INK, True)], fill=SAND)
+arrow(s, 484, 186)
+card(s, 282, 130, 196, 132, [('כמה בטוח', 18, INK, True), ('שזה רחפן בכלל?', 18, INK, True), ('0 עד 1', 14, MUT, False)])
+arrow(s, 256, 152)
+arrow(s, 256, 222)
+card(s, 36, 128, 214, 62, [('0.6 ומעלה: מדווחים', 17, WHITE, True)], fill=DARK)
+card(s, 36, 202, 214, 62, [('מתחת ל-0.6: שותקים', 17, ACC, True)], fill=BG, line=ACC)
+card(s, 36, 296, 648, 50, [('אותו מודל, אותה הרצה. רק הסף שונה', 18, INK, True)])
+add(s, 25, 'זוכרים שהמערכת תמיד מסמנת משהו? אז הוספתי כלל אחד. לכל מלבן יש ציון לשאלה "זה רחפן בכלל?". אם הציון 0.6 ומעלה, מדווחים. אם פחות, שותקים. זה הכול. המודל זהה, ההרצה זהה, ולכן כל הבדל בתוצאה נובע רק מהסף.',
+    'code/SiamDT_MOT/make_submission.py, הפרמטר tau', 'תרשים זרימה של הסף', 'סף ביטחון (Confidence Threshold) = הציון המינימלי שמעליו מדווחים',
+    'איך נבחר 0.6? נבדקו 0.1 עד 0.7 על 20 סרטונים שלא היו באימון, ונלקח ה-HOTA הגבוה ביותר. לא לפי ציוני התחרות.')
+
+s = new('הניסוי שלי · מה ציפיתי', 'התחזית, לפני שהפעלתי את הסף')
+for x, a, b, f in ((472, 'HOTA', '+0.03 עד +0.12', PEACH), (254, 'DetA', '+0.07 עד +0.20', SAND), (36, 'DetRe', '−0.07 עד −0.01', SAND)):
+    box(s, x, 104, 212, 140, f)
+    text(s, x + 8, 112, 196, 30, a, size=20, bold=True, color=ACC, align='c', rtl=False)
+    text(s, x + 8, 146, 196, 40, b, size=19, bold=True, align='c')
+for x, t in ((472, 'הציון הכולל יעלה'), (254, 'פחות מלבנים מיותרים'), (36, 'נפספס כמה רחפנים אמיתיים')):
+    text(s, x + 8, 194, 196, 40, t, size=14, align='c')
+card(s, 36, 258, 648, 46, [('ננעלה ביומן ב-30.12.2026 בשעה 18:18, לפני הניסוי', 17, INK, True)], fill=BG, line=ACC)
+text(s, 36, 316, 648, 44, 'ההנחה: הסף ימחק 60 עד 95 אחוז מהמלבנים המיותרים, ו-2 עד 10 אחוז מהנכונים', size=15, align='c')
+add(s, 30, 'לפני שהפעלתי את הסף כתבתי תחזית ביומן, עם תאריך ושעה. ציפיתי שהציון הכולל יעלה, כי יהיו פחות מלבנים מיותרים. וציפיתי גם למחיר: נפספס כמה רחפנים אמיתיים שהמערכת לא הייתה בטוחה לגביהם. ולגמרי ביושר: לפני התחזית כבר ראיתי את תוצאות הבסיס, ואת הציונים בפריים אחד.',
+    'WORKLOG_competition.md, רישום מ-30/12/2026 18:18:12', 'שלושה כרטיסי תחזית', 'DetRe = Detection Recall, איזה חלק מהרחפנים האמיתיים נמצא')
+
+s = new('הניסוי שלי · מה רואים', 'לפני הסף ואחריו, באותו סרטון')
+s.shapes.add_movie(MEDIA + '/before_after.mp4', Pt(65), Pt(110), Pt(590), Pt(590 * 572 / 1300), MEDIA + '/poster.png', 'video/mp4')
+text(s, 65, 91, 290, 18, 'בלי סף (Baseline)', size=14, bold=True, color=MUT, align='c')
+text(s, 365, 91, 290, 18, 'עם סף 0.6', size=14, bold=True, color=ACC, align='c')
+add(s, 26, 'בואו נראה את זה בפעולה. משמאל לפני הסף, מימין אחרי. למעלה כתוב כמה מלבנים המערכת סימנה וכמה רחפנים יש באמת. בפריים הפותח יש 15 רחפנים. לפני הסף: 37 מלבנים, הרבה מהם כפולים על אותו רחפן, וחלק על רקע ריק. אחרי הסף: בדיוק 15.',
+    'סרטון L_02, אחד מ-20 הסרטונים ששמרנו בצד; פריימים 61–360', 'סרטון מעקב לאורך זמן (לחיצה מפעילה, 12 שניות)', 'boxes = מלבנים שהמערכת סימנה · drones = רחפנים שבאמת נמצאים בפריים · Baseline = הבסיס להשוואה',
+    'זה סרטון אחד שבו הסף עובד יפה. התוצאה הכוללת בשקף הבא.')
+
+s = new('הניסוי שלי · מה יצא', 'הזיהוי קפץ, השיוך כמעט לא זז')
+cd = CategoryChartData()
+cd.categories = ['HOTA', 'DetA', 'AssA', 'MOTA']
+cd.add_series('Baseline', (.3966, .4115, .3846, .1626))
+cd.add_series('עם סף 0.6', (.4980, .6270, .3975, .7484))
+g = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Pt(36), Pt(98), Pt(430), Pt(264), cd).chart
+g.has_legend, g.legend.position, g.legend.include_in_layout = True, XL_LEGEND_POSITION.TOP, False
+g.legend.font.size = Pt(14)
+g.value_axis.visible = g.value_axis.has_major_gridlines = False
+g.value_axis.minimum_scale, g.value_axis.maximum_scale = 0, .85
+g.category_axis.tick_labels.font.size, g.category_axis.tick_labels.font.bold = Pt(15), True
+g.category_axis.format.line.color.rgb = GRAY
+pl = g.plots[0]
+pl.gap_width, pl.overlap, pl.has_data_labels = 55, -6, True
+pl.data_labels.number_format, pl.data_labels.number_format_is_linked = '0.000', False
+pl.data_labels.font.size, pl.data_labels.position = Pt(13), XL_LABEL_POSITION.OUTSIDE_END
+for q, c in zip(pl.series, (GRAY, ACC)):
+    q.format.fill.solid()
+    col(q.format.fill.fore_color, c)
+card(s, 482, 102, 202, 96, [('+0.101', 32, ACC, True), ('HOTA, בתוך התחזית', 14.5, INK, True)])
+card(s, 482, 206, 202, 74, [('90% פחות', 21, INK, True), ('מלבנים מיותרים', 14, INK, False)], fill=SAND)
+card(s, 482, 288, 202, 74, [('7% פחות', 21, INK, True), ('זיהויים נכונים', 14, INK, False)], fill=SAND)
+add(s, 35, 'והתוצאה על 20 סרטונים: HOTA עלה מ-0.397 ל-0.498, בתוך הטווח שחזיתי. רוב השיפור בא מהזיהוי, DetA, שעלה אפילו קצת יותר ממה שחזיתי. נעלמו 90 אחוז מהמלבנים המיותרים, והמחיר היה 7 אחוז מהזיהויים הנכונים. אבל תראו את AssA: כמעט לא זז. הסף מוחק מלבנים, הוא לא מתקן מספרים.',
+    'local_threshold.csv; חישוב עם TrackEval על 20 סרטוני Validation', 'גרף עמודות לפני ואחרי', 'מדידה מקומית על 20 סרטונים שלא היו באימון. לא ציון רשמי של התחרות',
+    'הסף נבחר על אותם 20 סרטונים, לכן ייתכן שהשיפור המקומי מעט אופטימי. DetA עלה ב-0.216, מול תחזית של עד 0.20. DetRe ירד ב-0.039, בתוך התחזית.')
+
+s = new('התחרות · התוצאה הרשמית', 'שתי הגשות: עם הסף ובלעדיו')
+X = (504, 414, 324, 234, 144, 36)
+W = (180, 84, 84, 84, 84, 102)
+for r, row in enumerate((('הגשה', 'HOTA', 'DetA', 'AssA', 'MOTA', 'מקום'), ('Baseline', '—', '—', '—', '—', '—'), ('עם סף 0.6', '—', '—', '—', '—', '—'))):
+    for c, t in enumerate(row):
+        y = 112 + (0, 44, 110)[r]
+        b = card(s, X[c], y, W[c], 38 if r == 0 else 60, [(t, 15 if r == 0 else 18, ACC if r == 0 else INK, True)], fill=(BG, SAND, PEACH)[r])
+        b.name = 'official_%d_%d' % (r, c)
+b = card(s, 36, 304, 648, 48, [('להשלמה: ממתין לציונים מ-Codabench', 17, ACC, True)], fill=BG, line=ACC)
+b.name = 'official_note'
+add(s, 25, '[להשלים אחרי קבלת הציונים.] הגשתי לתחרות פעמיים: פעם בלי הסף ופעם איתו, על כל 98 סרטוני הבדיקה. הציון הרשמי שלי הוא ___, והמקום הוא ___. הסף שינה את הציון ב-___.',
+    'Codabench, תחרות 17900 (להשלמה: תאריך ומספר הגשה)', 'טבלת תוצאות רשמיות (להשלמה)', 'תוצאות על 98 סרטוני הבדיקה של התחרות')
+
+s = new('מה לא עבד', 'אותו רחפן, פתאום מספר אחר')
+pic(s, MEDIA + '/sw0.png', 444, 104, 240)
+pic(s, MEDIA + '/sw1.png', 172, 104, 240)
+arrow(s, 417, 191)
+text(s, 444, 300, 240, 20, 'פריים 689', size=13, color=MUT, align='c')
+text(s, 172, 300, 240, 20, 'פריים 693', size=13, color=MUT, align='c')
+card(s, 36, 104, 124, 92, [('0.627', 25, INK, True), ('זיהוי (DetA)', 13, MUT, False)], fill=SAND)
+card(s, 36, 204, 124, 92, [('0.398', 25, ACC, True), ('שיוך (AssA)', 13, MUT, False)])
+card(s, 36, 326, 648, 38, [('הבעיה העיקרית שנשארה היא השיוך, לא הזיהוי', 17, INK, True)], fill=BG, line=ACC)
+add(s, 25, 'אז מה עדיין לא עובד? הנה דוגמה אמיתית מההרצה שלי. אותו רחפן, הפרש של ארבעה פריימים, הוא בכלל כמעט לא זז. המלבן מושלם, אבל המספר התחלף מ-175 ל-173. זה בדיוק מה ש-AssA מודד. וזה גם הגיוני: SiamDT נבנה לרחפן אחד, אז הוא מעולם לא היה צריך להבדיל בין רחפנים זהים.',
+    'סרטון L_02, פריימים 689 ו-693, פלט המערכת עם הסף; local_threshold.csv', 'שני פריימים אמיתיים, החלפת זהות', 'ID = המספר שהמערכת נתנה לרחפן · המספרים ממדידה מקומית',
+    'היו 6,708 החלפות זהות ב-20 הסרטונים, גם אחרי הסף.')
+
+s = new('הסבר הפער', 'למה התוצאה שונה מהמאמר?')
+for i, (a, b, f) in enumerate((('21 במקום 1', 'רחפנים בפריים, בממוצע', PEACH), ('8 פיקסלים', 'צלע חציונית של רחפן בתחרות', SAND),
+                               ('36 דקות', 'אימון, מאפס. במאמר: מ-COCO', SAND), ('1 מכל 4', 'פריימים עובדו, השאר הושלמו', PEACH))):
+    x, y = (370, 36)[i % 2], (104, 206)[i // 2]
+    card(s, x, y, 314, 92, [(a, 27, ACC, True), (b, 15, INK, False)], fill=f)
+card(s, 36, 312, 648, 48, [('SA ו-HOTA מודדים דברים שונים, ולכן לא משווים את המספרים', 17, WHITE, True)], fill=DARK)
+add(s, 35, 'אז למה זה לא נראה כמו במאמר? קודם כול, אסור להשוות את המספרים ישירות: SA ו-HOTA הם מדדים שונים. אבל אפשר להסביר את הקושי. יש 21 רחפנים במקום אחד. הם קטנטנים, 8 פיקסלים. האימון היה קצר ומאפס, כשהכותבים התחילו ממודל שכבר ראה המון תמונות. ועיבדנו רק פריים אחד מכל ארבעה. לא מדדתי כמה כל גורם תרם לבד.',
+    'תיוגי האימון של התחרות; WORKLOG_competition.md; פרטי האימון במאמר', 'ארבעה גורמים במספרים', 'Domain Gap = הבדל בין הדאטה של המאמר לדאטה של התחרות · COCO = מאגר תמונות גדול לאימון מקדים',
+    'בדיקה על 2 סרטונים: גם תשובה מושלמת עם דילוג על פריימים מקבלת HOTA של 0.89 ולא 1.')
+
+s = new('אז מה', 'שלושה דברים לקחת הביתה')
+for i, (n, a, b) in enumerate((('1', 'לחפש בכל הפריים', 'הרכיב הכי חשוב במאמר: בלעדיו יורדים מ-68.2 ל-55.7'),
+                               ('2', 'לדעת לשתוק', 'במדידה המקומית, סף פשוט העלה את HOTA מ-0.397 ל-0.498'),
+                               ('3', 'למצוא זה לא מספיק', 'עם הרבה רחפנים, הקושי הוא לזכור מי זה מי'))):
+    y = 104 + 86 * i
+    box(s, 36, y, 648, 76, PEACH if i % 2 == 0 else SAND)
+    text(s, 616, y, 56, 76, n, size=34, bold=True, color=ACC, align='c', rtl=False)
+    text(s, 50, y + 6, 556, 64, [(a, 20, INK, True), (b, 15, INK, False)])
+add(s, 30, 'שלושה דברים לקחת הביתה. אחד: כשהמטרה קטנה ומהירה, מחפשים בכל התמונה. שתיים: מערכת טובה צריכה לדעת גם לשתוק. סף אחד פשוט שיפר את התוצאה שלי. ושלוש: למצוא רחפן זה רק חצי מהעבודה. כשיש הרבה, הקושי האמיתי הוא לזכור מי זה מי. תודה רבה, אשמח לשאלות.',
+    'טבלה VI במאמר; local_threshold.csv', 'שלוש מסקנות', 'HOTA כאן: מדידה מקומית על 20 סרטונים')
+
+# backup
+s = new('שקף גיבוי לשאלות', 'איך נבחר הסף 0.6')
+cd = CategoryChartData()
+cd.categories = ['0', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7']
+cd.add_series('HOTA', (.3966, .4428, .4529, .4733, .4860, .4937, .4980, .4964))
+g = s.shapes.add_chart(XL_CHART_TYPE.LINE_MARKERS, Pt(36), Pt(100), Pt(648), Pt(262), cd).chart
+g.has_legend = g.has_title = False
+g.value_axis.visible = g.value_axis.has_major_gridlines = False
+g.value_axis.minimum_scale, g.value_axis.maximum_scale = .36, .52
+g.category_axis.tick_labels.font.size = Pt(14)
+q = g.plots[0].series[0]
+q.smooth = False
+col(q.format.line.color, ACC)
+q.format.line.width = Pt(2.5)
+q.marker.format.fill.solid()
+col(q.marker.format.fill.fore_color, ACC)
+g.plots[0].has_data_labels = True
+dl = g.plots[0].data_labels
+dl.number_format, dl.number_format_is_linked, dl.position, dl.font.size = '0.000', False, XL_LABEL_POSITION.ABOVE, Pt(13)
+add(s, 0, 'לשאלות בלבד. נבדקו שמונה ערכים על 20 סרטוני ה-Validation. הציון עולה עד 0.6 ואז מתחיל לרדת, כי מתחילים למחוק יותר מדי רחפנים אמיתיים. הכלל נקבע מראש: לוקחים את ה-HOTA הגבוה ביותר.',
+    'local_threshold.csv', 'גרף HOTA לפי סף', 'ציר אופקי: ערך הסף (0 = Baseline) · ציר אנכי: HOTA, מדידה מקומית. הציר לא מתחיל מ-0', hidden=True)
+
+# ============================ assemble ============================================
+lst = prs.slides._sldIdLst
+rid = {id(sl.part): e for sl, e in zip(prs.slides, list(lst))}
+keep = [rid[id(d['s'].part)] for d in DECK]
+for e in list(lst):
+    lst.remove(e)
+    if e not in keep:
+        prs.part.drop_rel(e.rId)
+for e in keep:
+    lst.append(e)
+for n, d in enumerate(DECK, 1):
+    s = d['s']
+    for h in list(s.shapes):                                     # old slide numbers -> one uniform number
+        if (h.is_placeholder and h.placeholder_format.type is not None and 'SLIDE_NUMBER' in str(h.placeholder_format.type)) or \
+                (h.has_text_frame and h.top is not None and h.top > Pt(370) and h.left < Pt(40)):
+            h._element.getparent().remove(h._element)
+    if n > 2:
+        text(s, 25, 374, 29, 18, str(n), size=10, color=MUT, align='l', anchor='t', rtl=False)
+    if d['hidden']:
+        s._element.set('show', '0')
+    elif 'show' in s._element.attrib:
+        del s._element.attrib['show']
+    note = 'זמן: כ-%d שניות\n\nמה אומרים:\n%s' % (d['sec'], d['say'])
+    if d['ask']:
+        note += '\n\nאם ישאלו:\n' + d['ask']
+    if s.notes_slide.notes_text_frame is None:                    # this deck's notes master has no body: copy one
+        s.notes_slide.shapes._spTree.append(copy.deepcopy(OLD[6].notes_slide.notes_text_frame._txBody.getparent()))
+    s.notes_slide.notes_text_frame.text = note + '\n\nמקור: ' + d['src']
+    for p in s.notes_slide.notes_text_frame.paragraphs:
+        p._p.get_or_add_pPr().set('rtl', '1')
+        p.alignment = PP_ALIGN.RIGHT
+prs.save(OUT)
+total = sum(d['sec'] for d in DECK)
+words = sum(len(d['say'].split()) for d in DECK if not d['hidden'])
+for a, b, n in ((0, 12, 'why'), (12, 22, 'how+what'), (22, 37, 'so what')):
+    print(n, round(sum(d['sec'] for d in DECK[a:b]) / 60, 1), 'min')
+print('slides', len(DECK), 'seconds', total, '= %.1f min' % (total / 60), 'words', words)
+info = []
+for n, d in enumerate(DECK, 1):
+    T = next((h.text_frame.text for h in d['s'].shapes if h.is_placeholder and h.placeholder_format.idx == 101), 'סרטון פתיחה' if n == 2 else 'שער')
+    body = [h.text_frame.text.replace('\n', ' / ').replace('\x0b', ' ') for h in d['s'].shapes if h.has_text_frame and not h.is_placeholder and len(h.text_frame.text.strip()) > 3]
+    info.append(dict(n=n, title=T, sec=d['sec'], say=d['say'], src=d['src'], fig=d['fig'], ask=d['ask'], body=' · '.join(body)[:400], hidden=d['hidden']))
+json.dump(info, open(DOCX, 'w', encoding='utf-8'), ensure_ascii=False)
