@@ -34,7 +34,9 @@ The threshold was chosen on 20 local validation videos, not on the official scor
 - `code/siamdt_setup/`, `code/earlier_scripts/`: setup files, figure and slide scripts
 - `results/competition/`: official and local scores, raw tracker output, both submission files, graphs
 - `presentation/`: slides, videos and the scripts that build them
-- `docs/`: work log (including the prediction, recorded before the experiment), speaker script, planning documents
+  - Latest deck: `מצגת סופית - גרסה 2 עם סרטונים.pptx` (speaker text is in the slide notes); clips in `media_final/clips/`
+  - Challenge clips use competition training videos, not Anti-UAV410
+- `docs/`: work log (including the prediction, recorded before the experiment), speaker scripts, study guide with questions and answers (Hebrew), planning documents
 
 The trained weights, `siamdt_mot_fp16.pth`, are under **Releases**. Put the file in `results/competition/`.
 The datasets are not included. Some scripts contain absolute paths (`F:\seminar`, `D:\siamdt`) that need changing on another computer.
